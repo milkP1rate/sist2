@@ -4,7 +4,10 @@ set(LIB_VERSION 20231205)
 
 # The release distribution ships configured sources; the repository does not
 vcpkg_download_distfile(ARCHIVE
-    URLS "https://github.com/libyal/libpff/releases/download/${LIB_VERSION}/libpff-alpha-${LIB_VERSION}.tar.gz"
+    # Upstream has removed this release asset; keep a verified distribution
+    # mirror first, with the original URL as a fallback.
+    URLS "https://slackware.uk/sbosrcarch/by-name/libraries/libpff/libpff-alpha-${LIB_VERSION}.tar.gz"
+         "https://github.com/libyal/libpff/releases/download/${LIB_VERSION}/libpff-alpha-${LIB_VERSION}.tar.gz"
     FILENAME "libpff-alpha-${LIB_VERSION}.tar.gz"
     SHA512 21484bd955a21147619e6d999f3e64d12c8b63e5c44a9c986446ebf1ff44798aa593c7c685e65c559e73a7661efe13d25d43cafc544f1955f3c71d9f16b87718
 )
