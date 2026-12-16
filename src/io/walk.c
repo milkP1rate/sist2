@@ -105,11 +105,14 @@ int iterate_file_list(void *input_file) {
     while (fgets(buf, sizeof(buf), input_file) != NULL) {
 
         // Remove trailing newline
-        *(buf + strlen(buf) - 1) = '\0';
+        buf[strcspn(buf, "\r\n")] = '\0';
 
         int stat_ret = sist_stat(buf, &info);
 
         if (stat_ret != 0) {
+            if (errno != ENOENT) {
+                LOG_FATALF("walk.c", "Could not stat --list-file entry %s (%s)", buf, strerror(errno));
+            }
             LOG_ERRORF("walk.c", "Could not stat file %s (%s)", buf, strerror(errno));
             continue;
         }
