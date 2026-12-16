@@ -580,7 +580,12 @@ index_descriptor_t *database_read_index_descriptor(database_t *db) {
 database_iterator_t *database_create_delete_list_iterator(database_t *db) {
 
     sqlite3_stmt *stmt;
-    sqlite3_prepare_v2(db->db, "SELECT id FROM delete_list", -1, &stmt, NULL);
+    // Existing databases can already contain a stale tombstone for a reused ID.
+    // Never delete a currently present document from a downstream index.
+    CRASH_IF_NOT_SQLITE_OK(sqlite3_prepare_v2(
+            db->db,
+            "SELECT dl.id FROM delete_list dl WHERE NOT EXISTS "
+            "(SELECT 1 FROM document d WHERE d.id=dl.id)", -1, &stmt, NULL));
 
     database_iterator_t *iter = malloc(sizeof(database_iterator_t));
 
@@ -900,6 +905,16 @@ void database_incremental_scan_end(database_t *db, int partial) {
     CRASH_IF_NOT_SQLITE_OK(sqlite3_exec(
             db->db,
             "DELETE FROM document WHERE ROWID IN (SELECT id FROM marked WHERE marked=0);",
+            NULL, NULL, NULL
+    ));
+
+    // SQLite may reuse the ID of an earlier deletion for a newly inserted
+    // document. New partial-scan documents are absent from marked, so clear
+    // stale tombstones against the final live document set after pruning.
+    CRASH_IF_NOT_SQLITE_OK(sqlite3_exec(
+            db->db,
+            "DELETE FROM delete_list WHERE EXISTS "
+            "(SELECT 1 FROM document WHERE document.id=delete_list.id);",
             NULL, NULL, NULL
     ));
 

@@ -215,9 +215,9 @@ TEST_F(DatabaseTest, IncrementalScanDeleteList) {
     database_write_document(db, &kept, R"({"name": "kept.txt"})");
     database_write_document(db, &removed, R"({"name": "removed.txt"})");
 
-    database_incremental_scan_begin(db);
+    database_incremental_scan_begin(db, 0, nullptr, nullptr);
     ASSERT_TRUE(database_mark_document(db, "kept.txt", kept.mtime));
-    database_incremental_scan_end(db);
+    database_incremental_scan_end(db, 0);
 
     database_iterator_t *iter = database_create_delete_list_iterator(db);
 
@@ -228,6 +228,43 @@ TEST_F(DatabaseTest, IncrementalScanDeleteList) {
 
     ASSERT_EQ(deleted_count, 1);
 
+    free(iter);
+}
+
+/** Reused IDs must not cause the newly created file to be deleted from ES. */
+TEST_F(DatabaseTest, PartialScanClearsReusedDocumentIdFromDeleteList) {
+    document_t existing = make_document("existing.txt");
+    const int first = database_write_document(db, &existing, R"({"name":"existing"})");
+    ASSERT_EQ(sqlite3_exec(db->db, "INSERT INTO delete_list(id) VALUES(2),(3)", nullptr, nullptr, nullptr), SQLITE_OK);
+    FILE *list = tmpfile();
+    ASSERT_NE(list, nullptr);
+    database_incremental_scan_begin(db, 1, list, scan_root.c_str());
+    document_t added = make_document("new.txt");
+    const int reused = database_write_document(db, &added, R"({"name":"new"})");
+    ASSERT_EQ(first, 1);
+    ASSERT_EQ(reused, 2);
+    database_incremental_scan_end(db, 1);
+    fclose(list);
+    database_iterator_t *iter = database_create_delete_list_iterator(db);
+    ASSERT_EQ(database_delete_list_iter(iter), 3);
+    ASSERT_EQ(database_delete_list_iter(iter), 0);
+    free(iter);
+    sqlite3_stmt *stmt = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(db->db, "SELECT count(*) FROM delete_list WHERE id=2", -1, &stmt, nullptr), SQLITE_OK);
+    ASSERT_EQ(sqlite3_step(stmt), SQLITE_ROW);
+    ASSERT_EQ(sqlite3_column_int(stmt, 0), 0);
+    sqlite3_finalize(stmt);
+}
+
+/** Export of older databases also ignores a tombstone for a live document. */
+TEST_F(DatabaseTest, DeleteIteratorIgnoresExistingDocumentId) {
+    document_t live = make_document("live.txt");
+    const int id = database_write_document(db, &live, R"({"name":"live"})");
+    ASSERT_EQ(id, 1);
+    ASSERT_EQ(sqlite3_exec(db->db, "INSERT INTO delete_list(id) VALUES(1),(2)", nullptr, nullptr, nullptr), SQLITE_OK);
+    database_iterator_t *iter = database_create_delete_list_iterator(db);
+    ASSERT_EQ(database_delete_list_iter(iter), 2);
+    ASSERT_EQ(database_delete_list_iter(iter), 0);
     free(iter);
 }
 
